@@ -34,6 +34,12 @@ class AppStateProvider extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   
   // Initialize authentication state from both services
+  /// This method ensures the app's authentication state is accurate by checking
+  /// both Firebase and the wallet service. If a user is not authenticated in
+  /// either service, any stale authentication data stored in `SharedPreferences`
+  /// will be cleared. This prevents the app from displaying a logged-in state
+  /// for an unauthenticated user, which can happen if the app is closed without
+  /// properly logging out.
   Future<void> initializeAuthenticationState() async {
     setLoading(true);
     
@@ -86,15 +92,15 @@ class AppStateProvider extends ChangeNotifier {
           await _setUserWithPersistence(user, 'wallet');
         }
       } else {
-        // Check if we have stored authentication state
-        await _loadStoredAuthState();
+        // If no user is authenticated, clear any stale auth data
+        await clearUser();
       }
     } catch (e) {
       if (kDebugMode) {
         debugPrint('Error initializing authentication state: $e');
       }
-      // Fallback to checking stored state
-      await _loadStoredAuthState();
+      // Fallback to checking stored state, but clear if error occurs
+      await clearUser();
     } finally {
       setLoading(false);
     }
@@ -149,6 +155,9 @@ class AppStateProvider extends ChangeNotifier {
     notifyListeners();
   }
   
+  /// Clears the user's authentication state and removes their data from
+  /// `SharedPreferences`. This method does not log the user out of the
+  /// wallet service, as that is handled by the `signOut` method.
   Future<void> clearUser() async {
     _currentUser = null;
     _isAuthenticated = false;
@@ -158,9 +167,6 @@ class AppStateProvider extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_keyAppIsAuthenticated);
       await prefs.remove(_keyAppCurrentUser);
-      
-      // Also logout from wallet service
-      await _walletService.logout(); // Use WalletService logout
     } catch (e) {
       if (kDebugMode) {
         debugPrint('Error clearing user data: $e');
